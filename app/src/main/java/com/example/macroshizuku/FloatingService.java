@@ -211,10 +211,21 @@ public class FloatingService extends Service {
             repeatCount.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Số lần lặp: 1","Số lần lặp: 5","Số lần lặp: 10","Số lần lặp: Vô hạn"}));
             repeatCount.setSelection(m.loops==1?0:m.loops==5?1:m.loops==10?2:3);
             card.addView(repeatCount);
+            CheckBox toggleRepeat=new CheckBox(this);
+            toggleRepeat.setText("Chạm 1 lần bật/tắt lặp vô hạn");
+            toggleRepeat.setTextColor(Color.WHITE);
+            toggleRepeat.setButtonTintList(android.content.res.ColorStateList.valueOf(0xFF42D9F5));
+            toggleRepeat.setChecked(m.toggleRepeat);
+            toggleRepeat.setEnabled(m.loops==0);
+            card.addView(toggleRepeat);
+            toggleRepeat.setOnCheckedChangeListener((button,checked)->{
+                MacroStore.Macro latest=MacroStore.find(FloatingService.this,m.id);
+                if(latest!=null){latest.toggleRepeat=checked && latest.loops==0;MacroStore.upsert(FloatingService.this,latest);}
+            });
             repeatCount.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
                 public void onItemSelected(android.widget.AdapterView<?> parent,View view,int position,long id){
                     MacroStore.Macro latest=MacroStore.find(FloatingService.this,m.id);
-                    if(latest!=null){int value=position==0?1:position==1?5:position==2?10:0;if(latest.loops!=value){latest.loops=value;MacroStore.upsert(FloatingService.this,latest);}}
+                    if(latest!=null){int value=position==0?1:position==1?5:position==2?10:0;if(latest.loops!=value){latest.loops=value;if(value!=0)latest.toggleRepeat=false;MacroStore.upsert(FloatingService.this,latest);}toggleRepeat.setEnabled(value==0);if(value!=0)toggleRepeat.setChecked(false);}
                 }
                 public void onNothingSelected(android.widget.AdapterView<?> parent){}
             });
