@@ -76,21 +76,28 @@ public class FloatingService extends Service {
         int w=m.buttonWidth>0?clamp(m.buttonWidth,36,400):clamp(prefs().getInt("width",72),36,400);
         int alpha=m.buttonAlpha>=0?m.buttonAlpha:clamp(prefs().getInt("alpha",85),0,100);
         TextView b=new TextView(this);b.setText((m.buttonIcon==null||m.buttonIcon.isEmpty()?"":m.buttonIcon+" ")+m.name);b.setTextColor(withAlpha(Color.WHITE,alpha));b.setTextSize(clamp(m.buttonTextSize,8,24));b.setGravity(Gravity.CENTER);b.setMaxLines(3);b.setEllipsize(android.text.TextUtils.TruncateAt.END);b.setPadding(dp(5),dp(5),dp(5),dp(5));b.setBackground(rounded(m.buttonColor!=0?m.buttonColor:macroColor(),alpha));
-        b.setContentDescription(m.name+(m.loops==1?" - chạm để chạy một lần":" - giữ để chạy, thả để dừng"));
+        final boolean toggleInfinite = m.toggleRepeat && m.loops == 0;
+        b.setContentDescription(m.name+(toggleInfinite?" - chạm để bật/tắt lặp vô hạn":(m.loops==1?" - chạm để chạy một lần":" - giữ để chạy, thả để dừng")));
+        if(toggleInfinite && Player.isRunning(m.id)) b.setBackground(rounded(0xFF167A55,alpha));
         String key="macro_"+m.id+"_";int x=prefs().getInt(key+"x",20),y=prefs().getInt(key+"y",defaultY);
         b.setOnTouchListener(new View.OnTouchListener(){
             float sx,sy;int ox,oy;boolean moved,started;
             public boolean onTouch(View q,MotionEvent e){
                 WindowManager.LayoutParams lp=(WindowManager.LayoutParams)q.getLayoutParams();
-                if(e.getAction()==MotionEvent.ACTION_DOWN){sx=e.getRawX();sy=e.getRawY();ox=lp.x;oy=lp.y;moved=false;started=false;if(m.loops!=1){Player.play(FloatingService.this,m);started=true;}return true;}
+                if(e.getAction()==MotionEvent.ACTION_DOWN){sx=e.getRawX();sy=e.getRawY();ox=lp.x;oy=lp.y;moved=false;started=false;if(!toggleInfinite && m.loops!=1){Player.play(FloatingService.this,m);started=true;}return true;}
                 if(e.getAction()==MotionEvent.ACTION_MOVE){
                     float dx=e.getRawX()-sx,dy=e.getRawY()-sy;
                     if(Math.abs(dx)+Math.abs(dy)>12)moved=true;
                     if(moved&&!m.buttonLocked){lp.x=ox+(int)dx;lp.y=oy+(int)dy;wm.updateViewLayout(q,lp);}return true;
                 }
                 if(e.getAction()==MotionEvent.ACTION_UP||e.getAction()==MotionEvent.ACTION_CANCEL){
-                    if(m.loops!=1&&started)Player.stop(m.id);
-                    if(!moved&&m.loops==1&&e.getAction()==MotionEvent.ACTION_UP)Player.play(FloatingService.this,m);
+                    if(!toggleInfinite && m.loops!=1&&started)Player.stop(m.id);
+                    if(!moved&&e.getAction()==MotionEvent.ACTION_UP){
+                        if(toggleInfinite){
+                            if(Player.isRunning(m.id)){Player.stop(m.id);q.setBackground(rounded(m.buttonColor!=0?m.buttonColor:macroColor(),alpha));showOverlayMessage(m.name+" • ĐÃ DỪNG");}
+                            else {Player.playWhileHeld(FloatingService.this,m);q.setBackground(rounded(0xFF167A55,alpha));showOverlayMessage(m.name+" • ĐANG LẶP VÔ HẠN");}
+                        }else if(m.loops==1)Player.play(FloatingService.this,m);
+                    }
                     if(moved&&!m.buttonLocked)prefs().edit().putInt(key+"x",lp.x).putInt(key+"y",lp.y).apply();
                     return true;
                 }return true;
