@@ -1,0 +1,27 @@
+name: Build Auto Mua Flo V1
+on:
+  workflow_dispatch:
+  push:
+    branches: [ "auto-mua-flo-v1" ]
+    paths:
+      - "AutoMuaFloV1/**"
+      - ".github/workflows/auto-mua-flo.yml"
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Build debug APK
+        working-directory: AutoMuaFloV1
+        run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AutoMuaFloV1-APK
+          path: AutoMuaFloV1/app/build/outputs/apk/debug/app-debug.apk
