@@ -8,6 +8,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
@@ -27,6 +28,8 @@ import java.util.List;
 
 public class MainActivity extends Activity {
     private static final int PICK_SCREENSHOT = 42;
+    private static final int PICK_VIDEO = 43;
+    private Uri selectedVideoUri;
     private static final int TARGET_W = 2400;
     private static final int TARGET_H = 1080;
     private EditText stepsInput;
@@ -63,7 +66,15 @@ public class MainActivity extends Activity {
             startActivityForResult(pick, PICK_SCREENSHOT);
         });
 
+        addButton(page, "CHỌN VIDEO MÚA FLO", v -> {
+            Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            pick.addCategory(Intent.CATEGORY_OPENABLE);
+            pick.setType("video/*");
+            pick.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+            startActivityForResult(pick, PICK_VIDEO);
+        });
         addButton(page, "PHÂN TÍCH HOA VÀ TỌA ĐỘ NÚT", v -> analyzeSelectedImage());
+        addButton(page, "QUÉT VIDEO THEO DÒNG THỜI GIAN", v -> analyzeSelectedVideo());
 
         screenshotView = new ImageView(this);
         screenshotView.setAdjustViewBounds(true);
@@ -132,6 +143,15 @@ public class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == PICK_VIDEO && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            selectedVideoUri = data.getData();
+            try {
+                getContentResolver().takePersistableUriPermission(selectedVideoUri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                analysisStatus.setText("Đã chọn video mẫu. Nhấn QUÉT VIDEO để theo dõi hoa theo thời gian.");
+                coordinateResults.setText("Video đã sẵn sàng để quét.");
+                toast("Đã chọn video múa Flo");
+            } catch (Exception e) { toast("Không mở được video: " + e.getMessage()); }
+        }
         if (requestCode == PICK_SCREENSHOT && resultCode == RESULT_OK && data != null && data.getData() != null) {
             Uri uri = data.getData();
             try {
@@ -180,6 +200,58 @@ public class MainActivity extends Activity {
                 out.append("\nLưu ý: hoa là phát hiện màu thử nghiệm; nút là tọa độ HUD ước lượng, chưa tự hiệu chỉnh theo mọi bố cục.");
                 coordinateResults.setText(out.toString());
             });
+        }).start();
+    }
+
+
+    private void analyzeSelectedVideo() {
+        if (selectedVideoUri == null) { toast("Hãy chọn video múa Flo trước"); return; }
+        analysisStatus.setText("Đang quét video theo thời gian...");
+        final Uri uri = selectedVideoUri;
+        new Thread(() -> {
+            MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+            StringBuilder report = new StringBuilder();
+            int sampled = 0, hits = 0;
+            try {
+                retriever.setDataSource(this, uri);
+                String ds = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+                long duration = Long.parseLong(ds == null ? "0" : ds);
+                report.append("PHÂN TÍCH VIDEO MÚA FLO\nThời lượng: ").append(duration / 1000f).append(" giây\n");
+                report.append("Tọa độ chuẩn hóa theo màn hình 2400 × 1080\n\n");
+                Bitmap preview = null;
+                for (long ms = 0; ms < duration; ms += 500) {
+                    Bitmap frame = retriever.getFrameAtTime(ms * 1000, MediaMetadataRetriever.OPTION_CLOSEST);
+                    if (frame == null) continue;
+                    DetectionResult dr = detect(frame);
+                    sampled++;
+                    hits += dr.flowers.size();
+                    if (ms == 0 || ms + 500 >= duration) preview = dr.annotated;
+                    if (!dr.flowers.isEmpty()) {
+                        report.append(String.format(java.util.Locale.US, "%.1fs: ", ms / 1000f));
+                        for (int i = 0; i < dr.flowers.size(); i++) {
+                            Point p = dr.flowers.get(i);
+                            if (i > 0) report.append(" | ");
+                            report.append("hoa? X=").append(p.x).append(" Y=").append(p.y);
+                        }
+                        report.append("\n");
+                    }
+                    frame.recycle();
+                }
+                report.append("\nKhung hình lấy mẫu: ").append(sampled);
+                report.append("\nLượt phát hiện vùng giống hoa: ").append(hits);
+                report.append("\n\nHUD tham chiếu: joystick (386,843), biến về (1138,922), hồi máu (1313,922), bộc phá (1486,922).");
+                report.append("\nCác nút kỹ năng bên phải cần hiệu chỉnh theo bố cục HUD thực tế.");
+                report.append("\n\nĐây là dò màu vàng trên video, chưa phải AI đã huấn luyện; hiệu ứng vàng có thể gây nhận diện nhầm. Chỉ phân tích hình ảnh, không tự điều khiển game.");
+                final Bitmap last = preview;
+                final int frameCount = sampled, flowerHits = hits;
+                runOnUiThread(() -> {
+                    if (last != null) screenshotView.setImageBitmap(last);
+                    analysisStatus.setText("Đã quét " + frameCount + " khung hình • " + flowerHits + " lượt nghi vấn hoa.");
+                    coordinateResults.setText(report.toString());
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> { analysisStatus.setText("Không quét được video."); toast("Lỗi: " + e.getMessage()); });
+            } finally { try { retriever.release(); } catch (Exception ignored) {} }
         }).start();
     }
 
